@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Created on Tue Oct 22 15:50:49 2024
 
