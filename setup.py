@@ -32,9 +32,9 @@ setup(
     description="SMT design space extension for hierarchical variables handling",
     install_requires=[
         "numpy>=2.0",
-        "smt~=2.15.1",
-        "ConfigSpace~=1.2.2",
-        "adsg-core~=1.5.2",
+        "smt>=2.15.1,<3",
+        "ConfigSpace>=1.2.0,<2",
+        "adsg-core>=1.5.2,<2",
     ],
     maintainer="Paul Saves",
     maintainer_email="paul.saves@onera.fr",

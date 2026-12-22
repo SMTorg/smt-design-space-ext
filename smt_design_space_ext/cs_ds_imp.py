@@ -569,14 +569,6 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             try:
                 self._cs_cate._check_forbidden(vector2)
             except ForbiddenValueError:
-                vector = config.get_array().copy()
-                vector2 = np.copy(vector)
-                for indvec, hp in enumerate(self._cs_cate):
-                    if isinstance(
-                        self._cs_cate[hp], CategoricalHyperparameter
-                    ) and not (np.isnan(vector2[indvec])):
-                        vector2[indvec] = int(vector2[indvec])
-
                 config2 = Configuration(self._cs_cate, vector=vector2)
                 int_seed = self._get_int_seed(vector=vector)
                 config3 = get_random_neighbor(config2, seed=int_seed)
@@ -590,8 +582,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                         new_values[hp_name] = int(value)
                     else:
                         new_values[hp_name] = value
-                config4 = Configuration(self._cs, values=new_values)
-                return config4
+                config = Configuration(self._cs, values=new_values)
 
         # Check forbidden clauses on the main config
         try:

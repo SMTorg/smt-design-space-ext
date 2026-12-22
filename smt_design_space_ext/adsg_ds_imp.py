@@ -4,6 +4,8 @@ Created on Tue Oct 22 15:50:49 2024
 @author: psaves
 """
 
+import warnings
+
 import numpy as np
 
 # Here we import design space base classes from smt
@@ -266,6 +268,11 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
     for value_constraint in legacy_ds._cs.forbidden_clauses:
         # Skip LessThan relations for ADSG graph building
         if HAS_CONFIG_SPACE and isinstance(value_constraint, ForbiddenLessThanRelation):
+            warnings.warn(
+                "ForbiddenLessThanRelation constraints are not supported in ADSG conversion and will be skipped.",
+                UserWarning,
+                stacklevel=2,
+            )
             continue
 
         clause1 = value_constraint.components[0]
@@ -355,8 +362,8 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
             self._is_decreed = design_space._is_decreed
             self.graph_proc = GraphProcessor(graph=self.adsg)
 
-        except ValueError:
-            print(f"{ValueError}: (ADSG incompatible with integer variable as meta)")
+        except ValueError as err:
+            print(f"{err}: (ADSG incompatible with integer variable as meta)")
 
     def add_value_constraint(
         self, var1: int, value1: VarValueType, var2: int, value2: VarValueType

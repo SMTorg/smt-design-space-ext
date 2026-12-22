@@ -653,7 +653,7 @@ class Test(unittest.TestCase):
         x_cartesian2, _ = ds.correct_get_acting(x_cartesian)
         np.testing.assert_array_equal(
             np.array(
-                [[0, 0], [0, 1], [0, 2], [1, 0], [0, 2], [1, 2], [2, 0], [2, 1], [2, 2]]
+                [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [1, 2], [2, 0], [2, 1], [2, 2]]
             ),
             x_cartesian2,
         )
@@ -987,6 +987,26 @@ class Test(unittest.TestCase):
         self.assertEqual(x_corr_oob[0, 0], 1.0)
         self.assertEqual(x_corr_oob[0, 3], 10.0)
 
+        # Forbidden integer row with non-zero lower bound must repair from the
+        # actual point instead of truncating normalized floats in [0, 1]
+        ds_int = ConfigSpaceDesignSpaceImpl(
+            [
+                CategoricalVariable(["A", "B"]),
+                IntegerVariable(10, 20),
+            ],
+            seed=42,
+        )
+        ds_int.add_value_constraint(0, "B", 1, [19, 20])
+        x_forb = np.array([[1.0, 19.0]])
+        x_rep, _ = ds_int.correct_get_acting(x_forb)
+        self.assertFalse(x_rep[0, 0] == 1.0 and x_rep[0, 1] in (19.0, 20.0))
+        # Single-coordinate neighbor of ("B", 19): either cat flips to "A" keeping 19,
+        # or cat stays "B" and the integer moves off {19, 20}
+        self.assertTrue(
+            (x_rep[0, 0] == 0.0 and x_rep[0, 1] == 19.0)
+            or (x_rep[0, 0] == 1.0 and x_rep[0, 1] not in (19.0, 20.0))
+        )
+
         # sample_valid_x must be deterministic when seed is passed
         s1, _ = space.sample_valid_x(5, seed=123)
         s2, _ = space.sample_valid_x(5, seed=123)
@@ -1007,8 +1027,10 @@ class Test(unittest.TestCase):
         )
         space.declare_decreed_var(1, 0, ["ASGD"])
         space.add_value_constraint(0, ["ASGD"], 2, [40, 45])
-        x_sample, _ = space.sample_valid_x(5)
-        self.assertEqual(x_sample.shape, (5, 3))
+        x_sample, _ = space.sample_valid_x(50, seed=42)
+        self.assertEqual(x_sample.shape, (50, 3))
+        forbidden_hits = np.sum((x_sample[:, 0] == 0) & (x_sample[:, 2] >= 3))
+        self.assertEqual(int(forbidden_hits), 0)
 
     @unittest.skipIf(
         not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"

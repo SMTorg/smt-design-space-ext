@@ -64,20 +64,18 @@ from smt_design_space_ext import (
     OrdinalVariable,
 )
 
- ds = ConfigSpaceDesignSpaceImpl(
-            [
-                CategoricalVariable(["A", "B", "C"]),  # x0
-                CategoricalVariable(["E", "F"]),  # x1
-                IntegerVariable(0, 1),  # x2
-                FloatVariable(0.1, 1),  # x3
-            ],
-            seed=42,
-        )
-        ds.declare_decreed_var(
-            decreed_var=3, meta_var=0, meta_value="A"
-        )  # Activate x3 if x0 == A
-
-
+ds = ConfigSpaceDesignSpaceImpl(
+    [
+        CategoricalVariable(["A", "B", "C"]),  # x0
+        CategoricalVariable(["E", "F"]),  # x1
+        IntegerVariable(0, 1),  # x2
+        FloatVariable(0.1, 1),  # x3
+    ],
+    seed=42,
+)
+ds.declare_decreed_var(
+    decreed_var=3, meta_var=0, meta_value="A"
+)  # Activate x3 if x0 == A
 ```
 
 This dynamically builds a tree-like structure of variables, enabling clear and constrained space exploration.
@@ -120,8 +118,8 @@ If you use this package in research, please cite our published paper:
   year={2026},
   publisher={Springer Nature},
   doi={10.1007/s00158-026-04249-2},
-  url={[https://doi.org/10.1007/s00158-026-04249-2](https://doi.org/10.1007/s00158-026-04249-2)}
+  url={https://doi.org/10.1007/s00158-026-04249-2}
 }
----
+```
 
 
