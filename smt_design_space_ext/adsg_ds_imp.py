@@ -1,12 +1,10 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Created on Tue Oct 22 15:50:49 2024
 
 @author: psaves
 """
 
-from typing import List, Tuple, Union
+import warnings
 
 import numpy as np
 
@@ -23,20 +21,22 @@ from smt_design_space_ext import (
 )
 
 if HAS_CONFIG_SPACE:
+    from ConfigSpace import ForbiddenLessThanRelation
+
     from smt_design_space_ext import ConfigSpaceDesignSpaceImpl
 
 
 from adsg_core import (
     BasicADSG,
     DesignVariableNode,
-    GraphProcessor,
     NamedNode,
     SelectionChoiceNode,
 )
 from adsg_core.graph.adsg import ADSG
 from adsg_core.graph.graph_edges import EdgeType
+from adsg_core.optimization import GraphProcessor
 
-VarValueType = Union[int, str, List[Union[int, str]]]
+VarValueType = int | str | list[int | str]
 
 
 def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesignSpace":
@@ -113,7 +113,7 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
         meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
         while str(meta_variable).split("[")[0] != "D":
             meta_values = [
-                metav for metav in iter((adsg._graph.predecessors(meta_values[0])))
+                metav for metav in iter(adsg._graph.predecessors(meta_values[0]))
             ]
             meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
         namemetavar = (
@@ -136,7 +136,7 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
         incomp_nodes = []
         for i, edge in enumerate(edges):
             if edgestype[i] == EdgeType.INCOMPATIBILITY:
-                incomp_nodes.append([edges[i][0], edges[i][1]])
+                incomp_nodes.append([edge[0], edge[1]])
 
         def remove_symmetry(lst):
             unique_pairs = set()
@@ -155,18 +155,10 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
             node1, node2 = pair
             vars1 = next(iter(adsg._graph.predecessors(node1)))
             while str(vars1).split("[")[0] != "D":
-                vars1 = next(iter(adsg._graph.predecessors(node1)))
+                vars1 = next(iter(adsg._graph.predecessors(vars1)))
             vars2 = next(iter(adsg._graph.predecessors(node2)))
-            while str(vars1).split("[")[0] != "D":
-                vars2 = next(iter(adsg._graph.predecessors(node2)))
-        for pair in incomp_nodes:
-            node1, node2 = pair
-            vars1 = next(iter(adsg._graph.predecessors(node1)))
-            while str(vars1).split("[")[0] != "D":
-                vars1 = next(iter(adsg._graph.predecessors(node1)))
-            vars2 = next(iter(adsg._graph.predecessors(node2)))
-            while str(vars1).split("[")[0] != "D":
-                vars2 = next(iter(adsg._graph.predecessors(node2)))
+            while str(vars2).split("[")[0] != "D":
+                vars2 = next(iter(adsg._graph.predecessors(vars2)))
             namevar1 = (
                 str(vars1)
                 .replace("D[Sel:", "")
@@ -239,7 +231,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             )
             adsg.add_selection_choice(f"choice_x{i}", var_node, choices)
         else:
-            raise ValueError(f"Unsupported variable type: {type(var)}")
+            raise TypeError(f"Unsupported variable type: {type(var)}")
 
         adsg.add_node(var_node)
         nodes[f"x{i}"] = var_node
@@ -248,8 +240,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
     # Handle decreed variables (conditional dependencies)
     for decreed_var in legacy_ds._cs.conditional_hyperparameters:
         decreed_node = nodes[f"{decreed_var}"]
-        if decreed_node in start_nodes:
-            start_nodes.remove(decreed_node)
+        start_nodes.discard(decreed_node)
         # Get parent condition(s) from the legacy design space
         parent_conditions = legacy_ds._cs.parent_conditions_of[decreed_var]
         for condition in parent_conditions:
@@ -265,17 +256,25 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             for value in meta_values:
                 meta_nodes = [node for node in value_nodes[f"{meta_var}"]]
                 meta_node_ind = [
-                    node.name for node in value_nodes[f"{meta_var}"]
+                    str(node.name) for node in value_nodes[f"{meta_var}"]
                 ].index(str(value)[:])
                 value_node = meta_nodes[meta_node_ind]
 
-                nodes[f"x{legacy_ds._cs.index_of[meta_var]}"]
                 adsg.add_edge(
                     value_node, decreed_node
                 )  # Linking decreed node to meta node
 
     # Handle value constraints (incompatibilities)
     for value_constraint in legacy_ds._cs.forbidden_clauses:
+        # Skip LessThan relations for ADSG graph building
+        if HAS_CONFIG_SPACE and isinstance(value_constraint, ForbiddenLessThanRelation):
+            warnings.warn(
+                "ForbiddenLessThanRelation constraints are not supported in ADSG conversion and will be skipped.",
+                UserWarning,
+                stacklevel=2,
+            )
+            continue
+
         clause1 = value_constraint.components[0]
         var1 = clause1.hyperparameter.name
         values1 = getattr(clause1, "values", None) or [getattr(clause1, "value", None)]
@@ -287,14 +286,14 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             for value2 in values2:
                 # Retrieve decreed value nodes from value_nodes
                 value_nodes1 = [node for node in value_nodes[f"{var1}"]]
-                value_node1_ind = [node.name for node in value_nodes[f"{var1}"]].index(
-                    str(value1)[:]
-                )
+                value_node1_ind = [
+                    str(node.name) for node in value_nodes[f"{var1}"]
+                ].index(str(value1)[:])
                 value_node1 = value_nodes1[value_node1_ind]
                 value_nodes2 = [node for node in value_nodes[f"{var2}"]]
-                value_node2_ind = [node.name for node in value_nodes[f"{var2}"]].index(
-                    str(value2)[:]
-                )
+                value_node2_ind = [
+                    str(node.name) for node in value_nodes[f"{var2}"]
+                ].index(str(value2)[:])
                 value_node2 = value_nodes2[value_node2_ind]
                 if value_node1 and value_node2:
                     # Add incompatibility constraint between the two value nodes
@@ -304,7 +303,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
 
 
 class AdsgDesignSpaceImpl(BaseDesignSpace):
-    """ """
+    """ADSG-based design space implementation for hierarchical variables."""
 
     def __init__(
         self,
@@ -315,12 +314,10 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         if adsg is not None:
             self.adsg = adsg
         elif design_variables is not None:
-            # to do
             self.ds_leg = ConfigSpaceDesignSpaceImpl(
                 design_variables=design_variables, seed=seed
             )
             self.adsg = _legacy_to_adsg(self.ds_leg)
-            pass
         else:
             raise ValueError("Either design_variables or adsg should be provided.")
 
@@ -365,8 +362,8 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
             self._is_decreed = design_space._is_decreed
             self.graph_proc = GraphProcessor(graph=self.adsg)
 
-        except ValueError:
-            print(f"{ValueError}: (ADSG incompatible with integer variable as meta)") 
+        except ValueError as err:
+            print(f"{err}: (ADSG incompatible with integer variable as meta)")
 
     def add_value_constraint(
         self, var1: int, value1: VarValueType, var2: int, value2: VarValueType
@@ -402,7 +399,7 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         n: int,
         seed=None,
         return_render=False,
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Sample design vectors"""
         # Get design vectors and get the is_active matrix
         configs0 = []
@@ -421,7 +418,7 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         else:
             return np.array(configs1), np.array(configs2)
 
-    def correct_get_acting(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    def correct_get_acting(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Correct the given matrix of design vectors and return the corrected vectors and the is_acting matrix.
         It is automatically detected whether input is provided in unfolded space or not.

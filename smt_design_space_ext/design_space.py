@@ -5,7 +5,6 @@ This package is distributed under New BSD license.
 """
 
 import importlib
-from typing import List, Union
 
 import numpy as np
 
@@ -51,10 +50,10 @@ def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesign
     if design_space is not None and isinstance(design_space, BaseDesignSpace):
         return design_space
     if HAS_ADSG and design_space is not None and isinstance(design_space, ADSG):
-        return ValueError("Use AdsgDesignSpaceImpl instead.")
+        raise ValueError("Use AdsgDesignSpaceImpl instead.")
 
     if xlimits is not None:
-        return ValueError("Use ConfigSpaceDesignSpaceImpl instead.")
+        raise ValueError("Use ConfigSpaceDesignSpaceImpl instead.")
 
     if xt is not None:
         return DesignSpace([[np.min(xt) - 0.99, np.max(xt) + 1e-4]] * xt.shape[1])
@@ -62,7 +61,7 @@ def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesign
     raise ValueError("Nothing defined that could be interpreted as a design space!")
 
 
-VarValueType = Union[int, str, List[Union[int, str]]]
+VarValueType = int | str | list[int | str]
 
 
 class NoDefaultConfigurationSpace(ConfigurationSpace):
@@ -83,7 +82,7 @@ class FixedIntegerParam(UniformIntegerHyperparameter):
         number: int = 4,
         transform: bool = False,
         std: float = 0.2,
-    ) -> List[int]:
+    ) -> list[int]:
         # Temporary fix until https://github.com/automl/ConfigSpace/pull/313 is released
         center = self.to_value(value)
         lower, upper = self.lower, self.upper

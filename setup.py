@@ -6,24 +6,35 @@ Author: Paul Saves <paul.saves@onera.fr>
 This package is distributed under New BSD license.
 """
 
+import ast
+from pathlib import Path
+
 from setuptools import setup
 
-# Import __version__ without importing the module in setup
-exec(open("./smt_design_space_ext/version.py").read())
+# Read __version__ without importing the module in setup
+_version_tree = ast.parse(
+    Path("smt_design_space_ext/version.py").read_text(encoding="utf-8")
+)
+__version__ = next(
+    ast.literal_eval(node.value)
+    for node in _version_tree.body
+    if isinstance(node, ast.Assign)
+    and any(isinstance(t, ast.Name) and t.id == "__version__" for t in node.targets)
+)
 
 setup(
     name="smt_design_space_ext",
-    version=__version__,  # noqa
+    version=__version__,
     author="Paul Saves et al.",
     author_email="paul.saves@onera.fr",
     keywords=["SMT, DesignSpace, Graph"],
     license="BSD-3",
     description="SMT design space extension for hierarchical variables handling",
     install_requires=[
-        "numpy",
-        "smt~=2.10",
-        "ConfigSpace~=1.2.0",
-        "adsg-core~=1.4.0",
+        "numpy>=2.0",
+        "smt>=2.15.1,<3",
+        "ConfigSpace>=1.2.0,<2",
+        "adsg-core>=1.5.2,<2",
     ],
     maintainer="Paul Saves",
     maintainer_email="paul.saves@onera.fr",

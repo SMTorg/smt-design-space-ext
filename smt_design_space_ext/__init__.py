@@ -24,18 +24,18 @@ if HAS_ADSG:
     from smt_design_space_ext.adsg_ds_imp import AdsgDesignSpaceImpl
 
 __all__ = [
-    "__version__",
+    "HAS_ADSG",
+    "HAS_CONFIG_SPACE",
+    "AdsgDesignSpaceImpl",
+    "BaseDesignSpace",
+    "CategoricalVariable",
+    "ConfigSpaceDesignSpaceImpl",
     "DesignSpace",
+    "DesignVariable",
+    "FixedIntegerParam",
     "FloatVariable",
     "IntegerVariable",
-    "OrdinalVariable",
-    "CategoricalVariable",
-    "BaseDesignSpace",
-    "DesignVariable",
     "NoDefaultConfigurationSpace",
-    "FixedIntegerParam",
-    "HAS_CONFIG_SPACE",
-    "HAS_ADSG",
-    "ConfigSpaceDesignSpaceImpl",
-    "AdsgDesignSpaceImpl",
+    "OrdinalVariable",
+    "__version__",
 ]

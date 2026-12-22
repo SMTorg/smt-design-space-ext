@@ -1,12 +1,10 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Created on Tue Oct 22 15:50:49 2024
 
 @author: psaves
 """
 
-from typing import List, Sequence, Tuple, Union
+from collections.abc import Sequence
 
 import numpy as np
 from ConfigSpace import (
@@ -48,7 +46,7 @@ from smt_design_space_ext import (
     NoDefaultConfigurationSpace,
 )
 
-VarValueType = Union[int, str, List[Union[int, str]]]
+VarValueType = int | str | list[int | str]
 
 
 def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesignSpace":
@@ -57,7 +55,7 @@ def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesign
     if design_space is not None and isinstance(design_space, BaseDesignSpace):
         return design_space
     if HAS_ADSG and design_space is not None and isinstance(design_space, ADSG):
-        return ValueError("Use AdsgDesignSpaceImpl instead.")
+        raise ValueError("Use AdsgDesignSpaceImpl instead.")
 
     if xlimits is not None:
         return ConfigSpaceDesignSpaceImpl(xlimits)
@@ -143,7 +141,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
 
     def __init__(
         self,
-        design_variables: Union[List[DesignVariable], list, np.ndarray],
+        design_variables: list[DesignVariable] | list | np.ndarray,
         seed=None,
     ):
         self.sampler = None
@@ -171,6 +169,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
 
         self._cs = None
         self._cs_cate = None
+        self.has_valcons_ord_int = False
         if HAS_CONFIG_SPACE:
             cs_vars = {}
             cs_vars_cate = {}
@@ -188,9 +187,10 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                     cs_vars[name] = FixedIntegerParam(
                         name, lower=dv.lower, upper=dv.upper
                     )
-                    listvalues = []
-                    for i in range(int(dv.upper - dv.lower + 1)):
-                        listvalues.append(str(int(i + dv.lower)))
+                    listvalues = [
+                        str(int(j + dv.lower))
+                        for j in range(int(dv.upper - dv.lower + 1))
+                    ]
                     cs_vars_cate[name] = CategoricalHyperparameter(
                         name, choices=listvalues
                     )
@@ -208,7 +208,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                     )
 
                 else:
-                    raise ValueError(f"Unknown variable type: {dv!r}")
+                    raise TypeError(f"Unknown variable type: {dv!r}")
 
             cs_seed = seed if isinstance(seed, (int, np.integer)) else None
             self._cs = NoDefaultConfigurationSpace(space=cs_vars, seed=cs_seed)
@@ -247,7 +247,9 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             meta_param = self._get_param(meta_var)
 
             # Add a condition that checks for equality (if single value given) or in-collection (if sequence given)
-            if isinstance(meta_value, Sequence):
+            if isinstance(meta_value, Sequence) and not isinstance(
+                meta_value, (str, bytes)
+            ):
                 condition = InCondition(decreed_param, meta_param, meta_value)
             else:
                 condition = EqualsCondition(decreed_param, meta_param, meta_value)
@@ -258,7 +260,9 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             decreed_param = self._get_param2(decreed_var)
             meta_param = self._get_param2(meta_var)
             # Add a condition that checks for equality (if single value given) or in-collection (if sequence given)
-            if isinstance(meta_value, Sequence):
+            if isinstance(meta_value, Sequence) and not isinstance(
+                meta_value, (str, bytes)
+            ):
                 try:
                     condition = InCondition(
                         decreed_param,
@@ -299,12 +303,17 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
 
             meta_var_obj = self.design_variables[meta_var]
             for value in (
-                meta_value if isinstance(meta_value, Sequence) else [meta_value]
+                meta_value
+                if isinstance(meta_value, Sequence)
+                and not isinstance(meta_value, (str, bytes))
+                else [meta_value]
             ):
                 encoded_value = value
-                if isinstance(meta_var_obj, (OrdinalVariable, CategoricalVariable)):
-                    if value in meta_var_obj.values:
-                        encoded_value = meta_var_obj.values.index(value)
+                if (
+                    isinstance(meta_var_obj, (OrdinalVariable, CategoricalVariable))
+                    and value in meta_var_obj.values
+                ):
+                    encoded_value = meta_var_obj.values.index(value)
 
                 if encoded_value not in self._meta_vars[meta_var]:
                     self._meta_vars[meta_var][encoded_value] = []
@@ -334,19 +343,21 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         param1 = self._get_param(var1)
         param2 = self._get_param(var2)
         mixint_types = (UniformIntegerHyperparameter, OrdinalHyperparameter)
-        self.has_valcons_ord_int = isinstance(param1, mixint_types) or isinstance(
-            param2, mixint_types
+        self.has_valcons_ord_int = (
+            self.has_valcons_ord_int
+            or isinstance(param1, mixint_types)
+            or isinstance(param2, mixint_types)
         )
         if not (isinstance(param1, UniformFloatHyperparameter)) and not (
             isinstance(param2, UniformFloatHyperparameter)
         ):
             # Add forbidden clauses
-            if isinstance(value1, Sequence):
+            if isinstance(value1, Sequence) and not isinstance(value1, (str, bytes)):
                 clause1 = ForbiddenInClause(param1, value1)
             else:
                 clause1 = ForbiddenEqualsClause(param1, value1)
 
-            if isinstance(value2, Sequence):
+            if isinstance(value2, Sequence) and not isinstance(value2, (str, bytes)):
                 clause2 = ForbiddenInClause(param2, value2)
             else:
                 clause2 = ForbiddenEqualsClause(param2, value2)
@@ -373,14 +384,14 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         if not (isinstance(param1, UniformFloatHyperparameter)) and not (
             isinstance(param2, UniformFloatHyperparameter)
         ):
-            if isinstance(value1, Sequence):
+            if isinstance(value1, Sequence) and not isinstance(value1, (str, bytes)):
                 clause1 = ForbiddenInClause(
                     param1, list(np.atleast_1d(np.array(value1, dtype=str)))
                 )
             else:
                 clause1 = ForbiddenEqualsClause(param1, str(value1))
 
-            if isinstance(value2, Sequence):
+            if isinstance(value2, Sequence) and not isinstance(value2, (str, bytes)):
                 try:
                     clause2 = ForbiddenInClause(
                         param2, list(np.atleast_1d(np.array(value2, dtype=str)))
@@ -429,13 +440,13 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         See _cs_var_idx. This function returns the opposite mapping: the positions of our design variables for each
         param.
         """
-        return np.array([int(param[1:]) for param in self._cs.keys()])
+        return np.array([int(param[1:]) for param in self._cs])
 
     def _is_conditionally_acting(self) -> np.ndarray:
         # Decreed variables are the conditionally acting variables
         return self._is_decreed
 
-    def _correct_get_acting(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    def _correct_get_acting(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Correct and impute design vectors"""
         x = x.astype(float)
         if self._cs is not None:
@@ -489,7 +500,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             return int(self.seed)
         return 0
 
-    def _sample_valid_x(self, n: int, seed=None) -> Tuple[np.ndarray, np.ndarray]:
+    def _sample_valid_x(self, n: int, seed=None) -> tuple[np.ndarray, np.ndarray]:
         """Sample design vectors"""
         # Simplified implementation: sample design vectors in unfolded space
         x_limits_unfolded = self.get_unfolded_num_bounds()
@@ -498,7 +509,11 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             # Sample Configuration objects
             # ConfigSpace 1.x seed() expects an int, but smt base class
             # sets self.seed to a np.random.Generator object
-            cs_seed = self._get_int_seed()
+            cs_seed = (
+                int(np.random.default_rng(seed).integers(0, 2**31))
+                if seed is not None
+                else self._get_int_seed()
+            )
             self._cs.seed(cs_seed)
             configs = self._cs.sample_configuration(n)
             if n == 1:
@@ -542,32 +557,18 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         if self.isinteger and self.has_valcons_ord_int:
             vector2 = np.copy(vector)
             self._cs_denormalize_x_ordered(np.atleast_2d(vector2))
-            indvec = 0
-            for hp in self._cs_cate:
+            for indvec, hp in enumerate(self._cs_cate):
                 if (
-                    (str(self._cs[hp]).split()[2]) == "UniformInteger,"
-                    and (str(self._cs_cate[hp]).split()[2][:3]) == "Cat"
+                    isinstance(self._cs[hp], UniformIntegerHyperparameter)
+                    and isinstance(self._cs_cate[hp], CategoricalHyperparameter)
                     and not (np.isnan(vector2[indvec]))
                 ):
-                    vector2[indvec] = int(vector2[indvec]) - int(
-                        str(self._cs_cate[hp]).split()[4][1:-1]
-                    )
-                indvec += 1
+                    vector2[indvec] = int(vector2[indvec]) - int(self._cs[hp].lower)
             self._normalize_x_no_integer(np.atleast_2d(vector2))
 
             try:
                 self._cs_cate._check_forbidden(vector2)
             except ForbiddenValueError:
-                vector = config.get_array().copy()
-                indvec = 0
-                vector2 = np.copy(vector)
-                for hp in self._cs_cate:
-                    if (str(self._cs_cate[hp]).split()[2][:3]) == "Cat" and not (
-                        np.isnan(vector2[indvec])
-                    ):
-                        vector2[indvec] = int(vector2[indvec])
-                    indvec += 1
-
                 config2 = Configuration(self._cs_cate, vector=vector2)
                 int_seed = self._get_int_seed(vector=vector)
                 config3 = get_random_neighbor(config2, seed=int_seed)
@@ -581,24 +582,20 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                         new_values[hp_name] = int(value)
                     else:
                         new_values[hp_name] = value
-                config4 = Configuration(self._cs, values=new_values)
-                return config4
+                config = Configuration(self._cs, values=new_values)
 
         # Check forbidden clauses on the main config
         try:
             self._cs._check_forbidden(config.get_array())
         except ForbiddenValueError:
             int_seed = self._get_int_seed(vector=config.get_array())
-            if not (self.has_valcons_ord_int):
-                return get_random_neighbor(config, seed=int_seed)
-            else:
-                return get_random_neighbor(config, seed=int_seed)
+            return get_random_neighbor(config, seed=int_seed)
 
         return config
 
     def _configs_to_x(
-        self, configs: List["Configuration"]
-    ) -> Tuple[np.ndarray, np.ndarray]:
+        self, configs: list["Configuration"]
+    ) -> tuple[np.ndarray, np.ndarray]:
         x = np.zeros((len(configs), len(self.design_variables)))
         is_acting = np.zeros(x.shape, dtype=bool)
         if len(configs) == 0:
@@ -635,8 +632,6 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         for i, dv in enumerate(self.design_variables):
             if isinstance(dv, FloatVariable):
                 if cs_normalize:
-                    dv.lower = min(np.min(x[:, i]), dv.lower)
-                    dv.upper = max(np.max(x[:, i]), dv.upper)
                     x[:, i] = np.clip(
                         (x[:, i] - dv.lower) / (dv.upper - dv.lower + 1e-16), 0, 1
                     )

@@ -272,16 +272,16 @@ class Test(unittest.TestCase):
         )
         self.assertTrue(np.all(is_acting_corr))
 
-        x_unfolded, is_acting_unfolded = ds.sample_valid_x(3, unfolded=True, seed=42)
+        x_unfolded, _ = ds.sample_valid_x(3, unfolded=True, seed=42)
         self.assertEqual(x_unfolded.shape, (3, 6))
         if HAS_CONFIG_SPACE:
             np.testing.assert_allclose(
                 x_unfolded,
                 np.array(
                     [
-                        [0.0, 0.0, 1.0, 0.0, 2.0, 1.20767448],
-                        [1.0, 0.0, 0.0, 1.0, 1.0, 1.25132074],
-                        [1.0, 0.0, 0.0, 1.0, -1.0, 1.19895728],
+                        [1.0, 0.0, 0.0, 1.0, 0.0, 0.86983110],
+                        [1.0, 0.0, 0.0, 1.0, 0.0, 1.08229280],
+                        [0.0, 1.0, 0.0, 1.0, -1.0, 1.07942356],
                     ]
                 ),
                 atol=1e-6,
@@ -545,7 +545,7 @@ class Test(unittest.TestCase):
         )  # Prevent x1 < x2
 
         # correct_get_acting
-        x_sampled, is_acting_sampled = ds.sample_valid_x(100, seed=42)
+        x_sampled, _ = ds.sample_valid_x(100, seed=42)
         self.assertTrue(np.min(x_sampled[:, 0] - x_sampled[:, 1]) > 0)
         self.assertTrue(np.min(x_sampled[:, 1] - x_sampled[:, 2]) > 0)
         ds = ConfigSpaceDesignSpaceImpl(
@@ -564,7 +564,7 @@ class Test(unittest.TestCase):
         )  # Prevent x0 < x1
 
         # correct_get_acting
-        x_sampled, is_acting_sampled = ds.sample_valid_x(100, seed=42)
+        x_sampled, _ = ds.sample_valid_x(100, seed=42)
         self.assertTrue(np.min(x_sampled[:, 0] - x_sampled[:, 1]) > 0)
         self.assertTrue(np.min(x_sampled[:, 1] - x_sampled[:, 2]) > 0)
 
@@ -619,7 +619,7 @@ class Test(unittest.TestCase):
                 OrdinalVariable(["0", "1", "2"]),
             ]
         )
-        assert list(ds._cs.values())[0].default_value == "0"
+        assert next(iter(ds._cs.values())).default_value == "0"
 
         ds.add_value_constraint(var1=0, value1="1", var2=1, value2="1")
         ds.sample_valid_x(100, seed=42)
@@ -643,7 +643,7 @@ class Test(unittest.TestCase):
                 IntegerVariable(0, 2),
             ]
         )
-        assert list(ds._cs.values())[0].default_value == 1
+        assert next(iter(ds._cs.values())).default_value == 1
 
         ds.add_value_constraint(var1=0, value1=1, var2=1, value2=1)
         ds.sample_valid_x(100, seed=42)
@@ -653,7 +653,7 @@ class Test(unittest.TestCase):
         x_cartesian2, _ = ds.correct_get_acting(x_cartesian)
         np.testing.assert_array_equal(
             np.array(
-                [[0, 0], [0, 1], [0, 2], [1, 0], [0, 2], [1, 2], [2, 0], [2, 1], [2, 2]]
+                [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [1, 2], [2, 0], [2, 1], [2, 2]]
             ),
             x_cartesian2,
         )
@@ -668,7 +668,7 @@ class Test(unittest.TestCase):
                 CategoricalVariable(["a", "b", "c"]),
             ]
         )
-        assert list(ds._cs.values())[0].default_value == "a"
+        assert next(iter(ds._cs.values())).default_value == "a"
 
         ds.add_value_constraint(var1=0, value1="b", var2=1, value2="b")
         ds.sample_valid_x(100, seed=42)
@@ -688,7 +688,8 @@ class Test(unittest.TestCase):
         "Architecture Design Space Graph or ConfigSpace not installed.",
     )
     def test_adsg_to_legacy(self):
-        from adsg_core import BasicADSG, DesignVariableNode, GraphProcessor, NamedNode
+        from adsg_core import BasicADSG, DesignVariableNode, NamedNode
+        from adsg_core.optimization import GraphProcessor
 
         from smt_design_space_ext.adsg_ds_imp import ensure_design_space
 
@@ -948,6 +949,88 @@ class Test(unittest.TestCase):
         self.assertEqual(
             len(design_space3._sample_valid_x(1, return_render=False)[0][0]), 13
         )
+
+    @unittest.skipIf(
+        not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"
+    )
+    def test_cs_bugfixes_regression(self):
+        space = ConfigSpaceDesignSpaceImpl(
+            [
+                FloatVariable(0.0, 1.0),
+                CategoricalVariable(["ASGD", "Adam"]),
+                FloatVariable(0.0, 1.0),
+                FloatVariable(0.0, 10.0),
+                IntegerVariable(1, 3),
+                OrdinalVariable([25, 30, 35, 40, 45]),
+            ],
+            seed=42,
+        )
+        # Single strings must not be iterated character-by-character
+        space.declare_decreed_var(2, 1, "ASGD")
+        space.declare_decreed_var(3, 1, "Adam")
+        space.add_value_constraint(1, "Adam", 4, [3])
+        space.add_value_constraint(1, "ASGD", 5, [40, 45])
+
+        # Valid rows with IntegerVariable + value constraint must stay unchanged
+        x_valid = np.array([[0.81393678, 1.0, 0.5, 7.7964228, 2.0, 1.0]])
+        x_corr, is_act = space.correct_get_acting(x_valid.copy())
+        np.testing.assert_allclose(x_corr, x_valid)
+        np.testing.assert_array_equal(
+            is_act, np.array([[True, True, False, True, True, True]])
+        )
+
+        # Out-of-bounds floats must not mutate FloatVariable bounds
+        x_oob = np.array([[1.5, 1.0, 0.5, 99.0, 2.0, 1.0]])
+        x_corr_oob, _ = space.correct_get_acting(x_oob)
+        self.assertEqual(space.design_variables[0].upper, 1.0)
+        self.assertEqual(space.design_variables[3].upper, 10.0)
+        self.assertEqual(x_corr_oob[0, 0], 1.0)
+        self.assertEqual(x_corr_oob[0, 3], 10.0)
+
+        # Forbidden integer row with non-zero lower bound must repair from the
+        # actual point instead of truncating normalized floats in [0, 1]
+        ds_int = ConfigSpaceDesignSpaceImpl(
+            [
+                CategoricalVariable(["A", "B"]),
+                IntegerVariable(10, 20),
+            ],
+            seed=42,
+        )
+        ds_int.add_value_constraint(0, "B", 1, [19, 20])
+        x_forb = np.array([[1.0, 19.0]])
+        x_rep, _ = ds_int.correct_get_acting(x_forb)
+        self.assertFalse(x_rep[0, 0] == 1.0 and x_rep[0, 1] in (19.0, 20.0))
+        # Single-coordinate neighbor of ("B", 19): either cat flips to "A" keeping 19,
+        # or cat stays "B" and the integer moves off {19, 20}
+        self.assertTrue(
+            (x_rep[0, 0] == 0.0 and x_rep[0, 1] == 19.0)
+            or (x_rep[0, 0] == 1.0 and x_rep[0, 1] not in (19.0, 20.0))
+        )
+
+        # sample_valid_x must be deterministic when seed is passed
+        s1, _ = space.sample_valid_x(5, seed=123)
+        s2, _ = space.sample_valid_x(5, seed=123)
+        np.testing.assert_array_equal(s1, s2)
+
+    @unittest.skipIf(
+        not (HAS_ADSG and HAS_CONFIG_SPACE),
+        "Hierarchy ADSG/ConfigSpace dependency not installed",
+    )
+    def test_adsg_numeric_ordinal_value_constraint(self):
+        space = AdsgDesignSpaceImpl(
+            design_variables=[
+                CategoricalVariable(["ASGD", "Adam"]),
+                FloatVariable(0.0, 1.0),
+                OrdinalVariable([25, 30, 35, 40, 45]),
+            ],
+            seed=42,
+        )
+        space.declare_decreed_var(1, 0, ["ASGD"])
+        space.add_value_constraint(0, ["ASGD"], 2, [40, 45])
+        x_sample, _ = space.sample_valid_x(50, seed=42)
+        self.assertEqual(x_sample.shape, (50, 3))
+        forbidden_hits = np.sum((x_sample[:, 0] == 0) & (x_sample[:, 2] >= 3))
+        self.assertEqual(int(forbidden_hits), 0)
 
     @unittest.skipIf(
         not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"
