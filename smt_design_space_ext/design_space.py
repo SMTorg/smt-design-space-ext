@@ -51,10 +51,10 @@ def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesign
     if design_space is not None and isinstance(design_space, BaseDesignSpace):
         return design_space
     if HAS_ADSG and design_space is not None and isinstance(design_space, ADSG):
-        return ValueError("Use AdsgDesignSpaceImpl instead.")
+        raise ValueError("Use AdsgDesignSpaceImpl instead.")
 
     if xlimits is not None:
-        return ValueError("Use ConfigSpaceDesignSpaceImpl instead.")
+        raise ValueError("Use ConfigSpaceDesignSpaceImpl instead.")
 
     if xt is not None:
         return DesignSpace([[np.min(xt) - 0.99, np.max(xt) + 1e-4]] * xt.shape[1])

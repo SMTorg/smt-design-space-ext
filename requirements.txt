@@ -1,6 +1,7 @@
-smt~=2.10
-ConfigSpace~=1.2.0
-adsg-core~=1.4.0
+numpy>=2.0
+smt~=2.15.1
+ConfigSpace~=1.2.2
+adsg-core~=1.5.2
 pytest     # tests runner
 pytest-cov # allows to get coverage report
 ruff       # format and lint code

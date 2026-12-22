@@ -688,7 +688,8 @@ class Test(unittest.TestCase):
         "Architecture Design Space Graph or ConfigSpace not installed.",
     )
     def test_adsg_to_legacy(self):
-        from adsg_core import BasicADSG, DesignVariableNode, GraphProcessor, NamedNode
+        from adsg_core import BasicADSG, DesignVariableNode, NamedNode
+        from adsg_core.optimization import GraphProcessor
 
         from smt_design_space_ext.adsg_ds_imp import ensure_design_space
 

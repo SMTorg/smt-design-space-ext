@@ -57,7 +57,7 @@ def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesign
     if design_space is not None and isinstance(design_space, BaseDesignSpace):
         return design_space
     if HAS_ADSG and design_space is not None and isinstance(design_space, ADSG):
-        return ValueError("Use AdsgDesignSpaceImpl instead.")
+        raise ValueError("Use AdsgDesignSpaceImpl instead.")
 
     if xlimits is not None:
         return ConfigSpaceDesignSpaceImpl(xlimits)
@@ -171,6 +171,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
 
         self._cs = None
         self._cs_cate = None
+        self.has_valcons_ord_int = False
         if HAS_CONFIG_SPACE:
             cs_vars = {}
             cs_vars_cate = {}
@@ -188,9 +189,10 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                     cs_vars[name] = FixedIntegerParam(
                         name, lower=dv.lower, upper=dv.upper
                     )
-                    listvalues = []
-                    for i in range(int(dv.upper - dv.lower + 1)):
-                        listvalues.append(str(int(i + dv.lower)))
+                    listvalues = [
+                        str(int(j + dv.lower))
+                        for j in range(int(dv.upper - dv.lower + 1))
+                    ]
                     cs_vars_cate[name] = CategoricalHyperparameter(
                         name, choices=listvalues
                     )
@@ -341,8 +343,10 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         param1 = self._get_param(var1)
         param2 = self._get_param(var2)
         mixint_types = (UniformIntegerHyperparameter, OrdinalHyperparameter)
-        self.has_valcons_ord_int = isinstance(param1, mixint_types) or isinstance(
-            param2, mixint_types
+        self.has_valcons_ord_int = (
+            self.has_valcons_ord_int
+            or isinstance(param1, mixint_types)
+            or isinstance(param2, mixint_types)
         )
         if not (isinstance(param1, UniformFloatHyperparameter)) and not (
             isinstance(param2, UniformFloatHyperparameter)
@@ -598,10 +602,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             self._cs._check_forbidden(config.get_array())
         except ForbiddenValueError:
             int_seed = self._get_int_seed(vector=config.get_array())
-            if not (self.has_valcons_ord_int):
-                return get_random_neighbor(config, seed=int_seed)
-            else:
-                return get_random_neighbor(config, seed=int_seed)
+            return get_random_neighbor(config, seed=int_seed)
 
         return config
 

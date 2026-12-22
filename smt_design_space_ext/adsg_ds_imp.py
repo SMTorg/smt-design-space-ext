@@ -23,18 +23,19 @@ from smt_design_space_ext import (
 )
 
 if HAS_CONFIG_SPACE:
+    from ConfigSpace import ForbiddenLessThanRelation
     from smt_design_space_ext import ConfigSpaceDesignSpaceImpl
 
 
 from adsg_core import (
     BasicADSG,
     DesignVariableNode,
-    GraphProcessor,
     NamedNode,
     SelectionChoiceNode,
 )
 from adsg_core.graph.adsg import ADSG
 from adsg_core.graph.graph_edges import EdgeType
+from adsg_core.optimization import GraphProcessor
 
 VarValueType = Union[int, str, List[Union[int, str]]]
 
@@ -155,18 +156,10 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
             node1, node2 = pair
             vars1 = next(iter(adsg._graph.predecessors(node1)))
             while str(vars1).split("[")[0] != "D":
-                vars1 = next(iter(adsg._graph.predecessors(node1)))
+                vars1 = next(iter(adsg._graph.predecessors(vars1)))
             vars2 = next(iter(adsg._graph.predecessors(node2)))
-            while str(vars1).split("[")[0] != "D":
-                vars2 = next(iter(adsg._graph.predecessors(node2)))
-        for pair in incomp_nodes:
-            node1, node2 = pair
-            vars1 = next(iter(adsg._graph.predecessors(node1)))
-            while str(vars1).split("[")[0] != "D":
-                vars1 = next(iter(adsg._graph.predecessors(node1)))
-            vars2 = next(iter(adsg._graph.predecessors(node2)))
-            while str(vars1).split("[")[0] != "D":
-                vars2 = next(iter(adsg._graph.predecessors(node2)))
+            while str(vars2).split("[")[0] != "D":
+                vars2 = next(iter(adsg._graph.predecessors(vars2)))
             namevar1 = (
                 str(vars1)
                 .replace("D[Sel:", "")
@@ -269,16 +262,14 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
                 ].index(str(value)[:])
                 value_node = meta_nodes[meta_node_ind]
 
-                nodes[f"x{legacy_ds._cs.index_of[meta_var]}"]
                 adsg.add_edge(
                     value_node, decreed_node
                 )  # Linking decreed node to meta node
 
     # Handle value constraints (incompatibilities)
-    # Handle value constraints (incompatibilities)
     for value_constraint in legacy_ds._cs.forbidden_clauses:
-        # NEW FIX: Skip LessThan relations for ADSG graph building
-        if value_constraint.__class__.__name__ == "ForbiddenLessThanRelation":
+        # Skip LessThan relations for ADSG graph building
+        if HAS_CONFIG_SPACE and isinstance(value_constraint, ForbiddenLessThanRelation):
             continue
 
         clause1 = value_constraint.components[0]
@@ -320,12 +311,10 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         if adsg is not None:
             self.adsg = adsg
         elif design_variables is not None:
-            # to do
             self.ds_leg = ConfigSpaceDesignSpaceImpl(
                 design_variables=design_variables, seed=seed
             )
             self.adsg = _legacy_to_adsg(self.ds_leg)
-            pass
         else:
             raise ValueError("Either design_variables or adsg should be provided.")
 
