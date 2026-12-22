@@ -653,7 +653,7 @@ class Test(unittest.TestCase):
         x_cartesian2, _ = ds.correct_get_acting(x_cartesian)
         np.testing.assert_array_equal(
             np.array(
-                [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [1, 2], [2, 0], [2, 1], [2, 2]]
+                [[0, 0], [0, 1], [0, 2], [1, 0], [2, 1], [1, 2], [2, 0], [2, 1], [2, 2]]
             ),
             x_cartesian2,
         )
@@ -1031,6 +1031,66 @@ class Test(unittest.TestCase):
         self.assertEqual(x_sample.shape, (50, 3))
         forbidden_hits = np.sum((x_sample[:, 0] == 0) & (x_sample[:, 2] >= 3))
         self.assertEqual(int(forbidden_hits), 0)
+
+    @unittest.skipIf(
+        not (HAS_ADSG and HAS_CONFIG_SPACE),
+        "Hierarchy ADSG/ConfigSpace dependency not installed",
+    )
+    def test_minimal_bugfixes_regression(self):
+        # 1. Numeric OrdinalVariable as var1 in add_value_constraint
+        ds_ord = ConfigSpaceDesignSpaceImpl(
+            [OrdinalVariable([25, 30, 35]), CategoricalVariable(["A", "B"])], seed=42
+        )
+        ds_ord.add_value_constraint(0, 30, 1, "A")
+        x_ord, _ = ds_ord.correct_get_acting(np.array([[1.0, 0.0]]))
+        self.assertFalse(x_ord[0, 0] == 1.0 and x_ord[0, 1] == 0.0)
+
+        # 2. Simultaneous float inequality and integer/categorical forbidden clauses
+        ds_both = ConfigSpaceDesignSpaceImpl(
+            [
+                FloatVariable(0.0, 1.0),
+                FloatVariable(0.0, 1.0),
+                IntegerVariable(0, 2),
+                CategoricalVariable(["A", "B"]),
+            ],
+            seed=42,
+        )
+        ds_both.add_value_constraint(0, "<", 1, ">")
+        ds_both.add_value_constraint(2, 1, 3, "B")
+        x_both, _ = ds_both.correct_get_acting(np.array([[0.2, 0.8, 1.0, 1.0]]))
+        self.assertGreaterEqual(x_both[0, 0], x_both[0, 1])
+        self.assertFalse(x_both[0, 2] == 1.0 and x_both[0, 3] == 1.0)
+
+        # 3. Deterministic cross-process seed for forbidden-value repair
+        import hashlib
+
+        vec = np.array([0.2, 0.8, 1.0, 1.0], dtype=np.float64)
+        expected_seed = int.from_bytes(
+            hashlib.blake2b(vec.tobytes(), digest_size=4).digest(), "little"
+        ) % (2**31)
+        self.assertEqual(ds_both._get_int_seed(vec), expected_seed)
+
+        # 4. ADSG preserves spaces and commas in category names
+        ads = AdsgDesignSpaceImpl(
+            design_variables=[
+                CategoricalVariable(["opt A", "opt, B"]),
+                FloatVariable(0.0, 1.0),
+            ],
+            seed=42,
+        )
+        self.assertEqual(ads._design_variables[0].values, ["opt A", "opt, B"])
+        ads.declare_decreed_var(1, 0, "opt A")
+
+        # 5. ADSG sample_valid_x honors seed
+        s1, _ = ads.sample_valid_x(5, seed=42)
+        s2, _ = ads.sample_valid_x(5, seed=42)
+        np.testing.assert_array_equal(s1, s2)
+
+        # 6. ADSG correct_get_acting does not mutate caller array in place
+        x_in = np.array([[0.0, 0.7], [1.0, 0.7]])
+        x_orig = x_in.copy()
+        ads.correct_get_acting(x_in)
+        np.testing.assert_array_equal(x_in, x_orig)
 
     @unittest.skipIf(
         not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"
