@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Created on Tue Oct 22 15:50:49 2024
 
 @author: psaves
 """
-
-from typing import List, Tuple, Union
 
 import numpy as np
 
@@ -24,6 +21,7 @@ from smt_design_space_ext import (
 
 if HAS_CONFIG_SPACE:
     from ConfigSpace import ForbiddenLessThanRelation
+
     from smt_design_space_ext import ConfigSpaceDesignSpaceImpl
 
 
@@ -37,7 +35,7 @@ from adsg_core.graph.adsg import ADSG
 from adsg_core.graph.graph_edges import EdgeType
 from adsg_core.optimization import GraphProcessor
 
-VarValueType = Union[int, str, List[Union[int, str]]]
+VarValueType = int | str | list[int | str]
 
 
 def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesignSpace":
@@ -114,7 +112,7 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
         meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
         while str(meta_variable).split("[")[0] != "D":
             meta_values = [
-                metav for metav in iter((adsg._graph.predecessors(meta_values[0])))
+                metav for metav in iter(adsg._graph.predecessors(meta_values[0]))
             ]
             meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
         namemetavar = (
@@ -137,7 +135,7 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
         incomp_nodes = []
         for i, edge in enumerate(edges):
             if edgestype[i] == EdgeType.INCOMPATIBILITY:
-                incomp_nodes.append([edges[i][0], edges[i][1]])
+                incomp_nodes.append([edge[0], edge[1]])
 
         def remove_symmetry(lst):
             unique_pairs = set()
@@ -232,7 +230,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             )
             adsg.add_selection_choice(f"choice_x{i}", var_node, choices)
         else:
-            raise ValueError(f"Unsupported variable type: {type(var)}")
+            raise TypeError(f"Unsupported variable type: {type(var)}")
 
         adsg.add_node(var_node)
         nodes[f"x{i}"] = var_node
@@ -241,8 +239,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
     # Handle decreed variables (conditional dependencies)
     for decreed_var in legacy_ds._cs.conditional_hyperparameters:
         decreed_node = nodes[f"{decreed_var}"]
-        if decreed_node in start_nodes:
-            start_nodes.remove(decreed_node)
+        start_nodes.discard(decreed_node)
         # Get parent condition(s) from the legacy design space
         parent_conditions = legacy_ds._cs.parent_conditions_of[decreed_var]
         for condition in parent_conditions:
@@ -300,7 +297,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
 
 
 class AdsgDesignSpaceImpl(BaseDesignSpace):
-    """ """
+    """ADSG-based design space implementation for hierarchical variables."""
 
     def __init__(
         self,
@@ -396,7 +393,7 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         n: int,
         seed=None,
         return_render=False,
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Sample design vectors"""
         # Get design vectors and get the is_active matrix
         configs0 = []
@@ -415,7 +412,7 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         else:
             return np.array(configs1), np.array(configs2)
 
-    def correct_get_acting(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    def correct_get_acting(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
         Correct the given matrix of design vectors and return the corrected vectors and the is_acting matrix.
         It is automatically detected whether input is provided in unfolded space or not.

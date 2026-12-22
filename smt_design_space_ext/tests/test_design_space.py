@@ -272,7 +272,7 @@ class Test(unittest.TestCase):
         )
         self.assertTrue(np.all(is_acting_corr))
 
-        x_unfolded, is_acting_unfolded = ds.sample_valid_x(3, unfolded=True, seed=42)
+        x_unfolded, _ = ds.sample_valid_x(3, unfolded=True, seed=42)
         self.assertEqual(x_unfolded.shape, (3, 6))
         if HAS_CONFIG_SPACE:
             np.testing.assert_allclose(
@@ -545,7 +545,7 @@ class Test(unittest.TestCase):
         )  # Prevent x1 < x2
 
         # correct_get_acting
-        x_sampled, is_acting_sampled = ds.sample_valid_x(100, seed=42)
+        x_sampled, _ = ds.sample_valid_x(100, seed=42)
         self.assertTrue(np.min(x_sampled[:, 0] - x_sampled[:, 1]) > 0)
         self.assertTrue(np.min(x_sampled[:, 1] - x_sampled[:, 2]) > 0)
         ds = ConfigSpaceDesignSpaceImpl(
@@ -564,7 +564,7 @@ class Test(unittest.TestCase):
         )  # Prevent x0 < x1
 
         # correct_get_acting
-        x_sampled, is_acting_sampled = ds.sample_valid_x(100, seed=42)
+        x_sampled, _ = ds.sample_valid_x(100, seed=42)
         self.assertTrue(np.min(x_sampled[:, 0] - x_sampled[:, 1]) > 0)
         self.assertTrue(np.min(x_sampled[:, 1] - x_sampled[:, 2]) > 0)
 
@@ -619,7 +619,7 @@ class Test(unittest.TestCase):
                 OrdinalVariable(["0", "1", "2"]),
             ]
         )
-        assert list(ds._cs.values())[0].default_value == "0"
+        assert next(iter(ds._cs.values())).default_value == "0"
 
         ds.add_value_constraint(var1=0, value1="1", var2=1, value2="1")
         ds.sample_valid_x(100, seed=42)
@@ -643,7 +643,7 @@ class Test(unittest.TestCase):
                 IntegerVariable(0, 2),
             ]
         )
-        assert list(ds._cs.values())[0].default_value == 1
+        assert next(iter(ds._cs.values())).default_value == 1
 
         ds.add_value_constraint(var1=0, value1=1, var2=1, value2=1)
         ds.sample_valid_x(100, seed=42)
@@ -668,7 +668,7 @@ class Test(unittest.TestCase):
                 CategoricalVariable(["a", "b", "c"]),
             ]
         )
-        assert list(ds._cs.values())[0].default_value == "a"
+        assert next(iter(ds._cs.values())).default_value == "a"
 
         ds.add_value_constraint(var1=0, value1="b", var2=1, value2="b")
         ds.sample_valid_x(100, seed=42)

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Created on Tue Oct 22 15:50:49 2024
 
 @author: psaves
 """
 
-from typing import List, Sequence, Tuple, Union
+from collections.abc import Sequence
 
 import numpy as np
 from ConfigSpace import (
@@ -48,7 +47,7 @@ from smt_design_space_ext import (
     NoDefaultConfigurationSpace,
 )
 
-VarValueType = Union[int, str, List[Union[int, str]]]
+VarValueType = int | str | list[int | str]
 
 
 def ensure_design_space(xt=None, xlimits=None, design_space=None) -> "BaseDesignSpace":
@@ -143,7 +142,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
 
     def __init__(
         self,
-        design_variables: Union[List[DesignVariable], list, np.ndarray],
+        design_variables: list[DesignVariable] | list | np.ndarray,
         seed=None,
     ):
         self.sampler = None
@@ -210,7 +209,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                     )
 
                 else:
-                    raise ValueError(f"Unknown variable type: {dv!r}")
+                    raise TypeError(f"Unknown variable type: {dv!r}")
 
             cs_seed = seed if isinstance(seed, (int, np.integer)) else None
             self._cs = NoDefaultConfigurationSpace(space=cs_vars, seed=cs_seed)
@@ -311,9 +310,11 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                 else [meta_value]
             ):
                 encoded_value = value
-                if isinstance(meta_var_obj, (OrdinalVariable, CategoricalVariable)):
-                    if value in meta_var_obj.values:
-                        encoded_value = meta_var_obj.values.index(value)
+                if (
+                    isinstance(meta_var_obj, (OrdinalVariable, CategoricalVariable))
+                    and value in meta_var_obj.values
+                ):
+                    encoded_value = meta_var_obj.values.index(value)
 
                 if encoded_value not in self._meta_vars[meta_var]:
                     self._meta_vars[meta_var][encoded_value] = []
@@ -440,13 +441,13 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         See _cs_var_idx. This function returns the opposite mapping: the positions of our design variables for each
         param.
         """
-        return np.array([int(param[1:]) for param in self._cs.keys()])
+        return np.array([int(param[1:]) for param in self._cs])
 
     def _is_conditionally_acting(self) -> np.ndarray:
         # Decreed variables are the conditionally acting variables
         return self._is_decreed
 
-    def _correct_get_acting(self, x: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    def _correct_get_acting(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Correct and impute design vectors"""
         x = x.astype(float)
         if self._cs is not None:
@@ -500,7 +501,7 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             return int(self.seed)
         return 0
 
-    def _sample_valid_x(self, n: int, seed=None) -> Tuple[np.ndarray, np.ndarray]:
+    def _sample_valid_x(self, n: int, seed=None) -> tuple[np.ndarray, np.ndarray]:
         """Sample design vectors"""
         # Simplified implementation: sample design vectors in unfolded space
         x_limits_unfolded = self.get_unfolded_num_bounds()
@@ -557,29 +558,25 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         if self.isinteger and self.has_valcons_ord_int:
             vector2 = np.copy(vector)
             self._cs_denormalize_x_ordered(np.atleast_2d(vector2))
-            indvec = 0
-            for hp in self._cs_cate:
+            for indvec, hp in enumerate(self._cs_cate):
                 if (
                     isinstance(self._cs[hp], UniformIntegerHyperparameter)
                     and isinstance(self._cs_cate[hp], CategoricalHyperparameter)
                     and not (np.isnan(vector2[indvec]))
                 ):
                     vector2[indvec] = int(vector2[indvec]) - int(self._cs[hp].lower)
-                indvec += 1
             self._normalize_x_no_integer(np.atleast_2d(vector2))
 
             try:
                 self._cs_cate._check_forbidden(vector2)
             except ForbiddenValueError:
                 vector = config.get_array().copy()
-                indvec = 0
                 vector2 = np.copy(vector)
-                for hp in self._cs_cate:
+                for indvec, hp in enumerate(self._cs_cate):
                     if isinstance(
                         self._cs_cate[hp], CategoricalHyperparameter
                     ) and not (np.isnan(vector2[indvec])):
                         vector2[indvec] = int(vector2[indvec])
-                    indvec += 1
 
                 config2 = Configuration(self._cs_cate, vector=vector2)
                 int_seed = self._get_int_seed(vector=vector)
@@ -607,8 +604,8 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         return config
 
     def _configs_to_x(
-        self, configs: List["Configuration"]
-    ) -> Tuple[np.ndarray, np.ndarray]:
+        self, configs: list["Configuration"]
+    ) -> tuple[np.ndarray, np.ndarray]:
         x = np.zeros((len(configs), len(self.design_variables)))
         is_acting = np.zeros(x.shape, dtype=bool)
         if len(configs) == 0:
