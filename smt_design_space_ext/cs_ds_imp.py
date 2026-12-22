@@ -247,7 +247,9 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             meta_param = self._get_param(meta_var)
 
             # Add a condition that checks for equality (if single value given) or in-collection (if sequence given)
-            if isinstance(meta_value, Sequence):
+            if isinstance(meta_value, Sequence) and not isinstance(
+                meta_value, (str, bytes)
+            ):
                 condition = InCondition(decreed_param, meta_param, meta_value)
             else:
                 condition = EqualsCondition(decreed_param, meta_param, meta_value)
@@ -258,7 +260,9 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             decreed_param = self._get_param2(decreed_var)
             meta_param = self._get_param2(meta_var)
             # Add a condition that checks for equality (if single value given) or in-collection (if sequence given)
-            if isinstance(meta_value, Sequence):
+            if isinstance(meta_value, Sequence) and not isinstance(
+                meta_value, (str, bytes)
+            ):
                 try:
                     condition = InCondition(
                         decreed_param,
@@ -299,7 +303,10 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
 
             meta_var_obj = self.design_variables[meta_var]
             for value in (
-                meta_value if isinstance(meta_value, Sequence) else [meta_value]
+                meta_value
+                if isinstance(meta_value, Sequence)
+                and not isinstance(meta_value, (str, bytes))
+                else [meta_value]
             ):
                 encoded_value = value
                 if isinstance(meta_var_obj, (OrdinalVariable, CategoricalVariable)):
@@ -341,12 +348,12 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             isinstance(param2, UniformFloatHyperparameter)
         ):
             # Add forbidden clauses
-            if isinstance(value1, Sequence):
+            if isinstance(value1, Sequence) and not isinstance(value1, (str, bytes)):
                 clause1 = ForbiddenInClause(param1, value1)
             else:
                 clause1 = ForbiddenEqualsClause(param1, value1)
 
-            if isinstance(value2, Sequence):
+            if isinstance(value2, Sequence) and not isinstance(value2, (str, bytes)):
                 clause2 = ForbiddenInClause(param2, value2)
             else:
                 clause2 = ForbiddenEqualsClause(param2, value2)
@@ -373,14 +380,14 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         if not (isinstance(param1, UniformFloatHyperparameter)) and not (
             isinstance(param2, UniformFloatHyperparameter)
         ):
-            if isinstance(value1, Sequence):
+            if isinstance(value1, Sequence) and not isinstance(value1, (str, bytes)):
                 clause1 = ForbiddenInClause(
                     param1, list(np.atleast_1d(np.array(value1, dtype=str)))
                 )
             else:
                 clause1 = ForbiddenEqualsClause(param1, str(value1))
 
-            if isinstance(value2, Sequence):
+            if isinstance(value2, Sequence) and not isinstance(value2, (str, bytes)):
                 try:
                     clause2 = ForbiddenInClause(
                         param2, list(np.atleast_1d(np.array(value2, dtype=str)))
@@ -498,7 +505,11 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             # Sample Configuration objects
             # ConfigSpace 1.x seed() expects an int, but smt base class
             # sets self.seed to a np.random.Generator object
-            cs_seed = self._get_int_seed()
+            cs_seed = (
+                int(np.random.default_rng(seed).integers(0, 2**31))
+                if seed is not None
+                else self._get_int_seed()
+            )
             self._cs.seed(cs_seed)
             configs = self._cs.sample_configuration(n)
             if n == 1:
@@ -545,13 +556,11 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
             indvec = 0
             for hp in self._cs_cate:
                 if (
-                    (str(self._cs[hp]).split()[2]) == "UniformInteger,"
-                    and (str(self._cs_cate[hp]).split()[2][:3]) == "Cat"
+                    isinstance(self._cs[hp], UniformIntegerHyperparameter)
+                    and isinstance(self._cs_cate[hp], CategoricalHyperparameter)
                     and not (np.isnan(vector2[indvec]))
                 ):
-                    vector2[indvec] = int(vector2[indvec]) - int(
-                        str(self._cs_cate[hp]).split()[4][1:-1]
-                    )
+                    vector2[indvec] = int(vector2[indvec]) - int(self._cs[hp].lower)
                 indvec += 1
             self._normalize_x_no_integer(np.atleast_2d(vector2))
 
@@ -562,9 +571,9 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                 indvec = 0
                 vector2 = np.copy(vector)
                 for hp in self._cs_cate:
-                    if (str(self._cs_cate[hp]).split()[2][:3]) == "Cat" and not (
-                        np.isnan(vector2[indvec])
-                    ):
+                    if isinstance(
+                        self._cs_cate[hp], CategoricalHyperparameter
+                    ) and not (np.isnan(vector2[indvec])):
                         vector2[indvec] = int(vector2[indvec])
                     indvec += 1
 
@@ -635,8 +644,6 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         for i, dv in enumerate(self.design_variables):
             if isinstance(dv, FloatVariable):
                 if cs_normalize:
-                    dv.lower = min(np.min(x[:, i]), dv.lower)
-                    dv.upper = max(np.max(x[:, i]), dv.upper)
                     x[:, i] = np.clip(
                         (x[:, i] - dv.lower) / (dv.upper - dv.lower + 1e-16), 0, 1
                     )

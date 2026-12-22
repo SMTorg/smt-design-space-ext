@@ -265,7 +265,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             for value in meta_values:
                 meta_nodes = [node for node in value_nodes[f"{meta_var}"]]
                 meta_node_ind = [
-                    node.name for node in value_nodes[f"{meta_var}"]
+                    str(node.name) for node in value_nodes[f"{meta_var}"]
                 ].index(str(value)[:])
                 value_node = meta_nodes[meta_node_ind]
 
@@ -280,7 +280,7 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
         # NEW FIX: Skip LessThan relations for ADSG graph building
         if value_constraint.__class__.__name__ == "ForbiddenLessThanRelation":
             continue
-            
+
         clause1 = value_constraint.components[0]
         var1 = clause1.hyperparameter.name
         values1 = getattr(clause1, "values", None) or [getattr(clause1, "value", None)]
@@ -292,14 +292,14 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             for value2 in values2:
                 # Retrieve decreed value nodes from value_nodes
                 value_nodes1 = [node for node in value_nodes[f"{var1}"]]
-                value_node1_ind = [node.name for node in value_nodes[f"{var1}"]].index(
-                    str(value1)[:]
-                )
+                value_node1_ind = [
+                    str(node.name) for node in value_nodes[f"{var1}"]
+                ].index(str(value1)[:])
                 value_node1 = value_nodes1[value_node1_ind]
                 value_nodes2 = [node for node in value_nodes[f"{var2}"]]
-                value_node2_ind = [node.name for node in value_nodes[f"{var2}"]].index(
-                    str(value2)[:]
-                )
+                value_node2_ind = [
+                    str(node.name) for node in value_nodes[f"{var2}"]
+                ].index(str(value2)[:])
                 value_node2 = value_nodes2[value_node2_ind]
                 if value_node1 and value_node2:
                     # Add incompatibility constraint between the two value nodes
@@ -371,7 +371,7 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
             self.graph_proc = GraphProcessor(graph=self.adsg)
 
         except ValueError:
-            print(f"{ValueError}: (ADSG incompatible with integer variable as meta)") 
+            print(f"{ValueError}: (ADSG incompatible with integer variable as meta)")
 
     def add_value_constraint(
         self, var1: int, value1: VarValueType, var2: int, value2: VarValueType

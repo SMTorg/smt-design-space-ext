@@ -279,9 +279,9 @@ class Test(unittest.TestCase):
                 x_unfolded,
                 np.array(
                     [
-                        [0.0, 0.0, 1.0, 0.0, 2.0, 1.20767448],
-                        [1.0, 0.0, 0.0, 1.0, 1.0, 1.25132074],
-                        [1.0, 0.0, 0.0, 1.0, -1.0, 1.19895728],
+                        [1.0, 0.0, 0.0, 1.0, 0.0, 0.86983110],
+                        [1.0, 0.0, 0.0, 1.0, 0.0, 1.08229280],
+                        [0.0, 1.0, 0.0, 1.0, -1.0, 1.07942356],
                     ]
                 ),
                 atol=1e-6,
@@ -948,6 +948,66 @@ class Test(unittest.TestCase):
         self.assertEqual(
             len(design_space3._sample_valid_x(1, return_render=False)[0][0]), 13
         )
+
+    @unittest.skipIf(
+        not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"
+    )
+    def test_cs_bugfixes_regression(self):
+        space = ConfigSpaceDesignSpaceImpl(
+            [
+                FloatVariable(0.0, 1.0),
+                CategoricalVariable(["ASGD", "Adam"]),
+                FloatVariable(0.0, 1.0),
+                FloatVariable(0.0, 10.0),
+                IntegerVariable(1, 3),
+                OrdinalVariable([25, 30, 35, 40, 45]),
+            ],
+            seed=42,
+        )
+        # Single strings must not be iterated character-by-character
+        space.declare_decreed_var(2, 1, "ASGD")
+        space.declare_decreed_var(3, 1, "Adam")
+        space.add_value_constraint(1, "Adam", 4, [3])
+        space.add_value_constraint(1, "ASGD", 5, [40, 45])
+
+        # Valid rows with IntegerVariable + value constraint must stay unchanged
+        x_valid = np.array([[0.81393678, 1.0, 0.5, 7.7964228, 2.0, 1.0]])
+        x_corr, is_act = space.correct_get_acting(x_valid.copy())
+        np.testing.assert_allclose(x_corr, x_valid)
+        np.testing.assert_array_equal(
+            is_act, np.array([[True, True, False, True, True, True]])
+        )
+
+        # Out-of-bounds floats must not mutate FloatVariable bounds
+        x_oob = np.array([[1.5, 1.0, 0.5, 99.0, 2.0, 1.0]])
+        x_corr_oob, _ = space.correct_get_acting(x_oob)
+        self.assertEqual(space.design_variables[0].upper, 1.0)
+        self.assertEqual(space.design_variables[3].upper, 10.0)
+        self.assertEqual(x_corr_oob[0, 0], 1.0)
+        self.assertEqual(x_corr_oob[0, 3], 10.0)
+
+        # sample_valid_x must be deterministic when seed is passed
+        s1, _ = space.sample_valid_x(5, seed=123)
+        s2, _ = space.sample_valid_x(5, seed=123)
+        np.testing.assert_array_equal(s1, s2)
+
+    @unittest.skipIf(
+        not (HAS_ADSG and HAS_CONFIG_SPACE),
+        "Hierarchy ADSG/ConfigSpace dependency not installed",
+    )
+    def test_adsg_numeric_ordinal_value_constraint(self):
+        space = AdsgDesignSpaceImpl(
+            design_variables=[
+                CategoricalVariable(["ASGD", "Adam"]),
+                FloatVariable(0.0, 1.0),
+                OrdinalVariable([25, 30, 35, 40, 45]),
+            ],
+            seed=42,
+        )
+        space.declare_decreed_var(1, 0, ["ASGD"])
+        space.add_value_constraint(0, ["ASGD"], 2, [40, 45])
+        x_sample, _ = space.sample_valid_x(5)
+        self.assertEqual(x_sample.shape, (5, 3))
 
     @unittest.skipIf(
         not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"
