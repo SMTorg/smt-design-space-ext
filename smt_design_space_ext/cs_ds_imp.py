@@ -4,6 +4,7 @@ Created on Tue Oct 22 15:50:49 2024
 @author: psaves
 """
 
+import hashlib
 from collections.abc import Sequence
 
 import numpy as np
@@ -170,10 +171,10 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         self._cs = None
         self._cs_cate = None
         self.has_valcons_ord_int = False
+        self.isinteger = False
         if HAS_CONFIG_SPACE:
             cs_vars = {}
             cs_vars_cate = {}
-            self.isinteger = False
             for i, dv in enumerate(design_variables):
                 name = f"x{i}"
                 if isinstance(dv, FloatVariable):
@@ -384,28 +385,24 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         if not (isinstance(param1, UniformFloatHyperparameter)) and not (
             isinstance(param2, UniformFloatHyperparameter)
         ):
-            if isinstance(value1, Sequence) and not isinstance(value1, (str, bytes)):
-                clause1 = ForbiddenInClause(
-                    param1, list(np.atleast_1d(np.array(value1, dtype=str)))
-                )
-            else:
-                clause1 = ForbiddenEqualsClause(param1, str(value1))
 
-            if isinstance(value2, Sequence) and not isinstance(value2, (str, bytes)):
+            def _make_cate_clause(param, value):
+                if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+                    try:
+                        return ForbiddenInClause(
+                            param, list(np.atleast_1d(np.array(value, dtype=str)))
+                        )
+                    except ValueError:
+                        return ForbiddenInClause(
+                            param, list(np.atleast_1d(np.array(value, dtype=float)))
+                        )
                 try:
-                    clause2 = ForbiddenInClause(
-                        param2, list(np.atleast_1d(np.array(value2, dtype=str)))
-                    )
+                    return ForbiddenEqualsClause(param, str(value))
                 except ValueError:
-                    clause2 = ForbiddenInClause(
-                        param2, list(np.atleast_1d(np.array(value2, dtype=float)))
-                    )
-            else:
-                try:
-                    clause2 = ForbiddenEqualsClause(param2, str(value2))
-                except ValueError:
-                    clause2 = ForbiddenEqualsClause(param2, value2)
+                    return ForbiddenEqualsClause(param, value)
 
+            clause1 = _make_cate_clause(param1, value1)
+            clause2 = _make_cate_clause(param2, value2)
             constraint_clause = ForbiddenAndConjunction(clause1, clause2)
             self._cs_cate.add(constraint_clause)
 
@@ -491,9 +488,12 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
         reproducible forbidden-value neighbor generation.
         """
         if vector is not None:
-            # Deterministic seed based on vector content
-            finite_vals = vector[np.isfinite(vector)]
-            return abs(hash(tuple(finite_vals.tolist()))) % (2**31)
+            # Deterministic cross-process seed based on vector content
+            finite_vals = np.ascontiguousarray(
+                vector[np.isfinite(vector)], dtype=np.float64
+            )
+            digest = hashlib.blake2b(finite_vals.tobytes(), digest_size=4).digest()
+            return int.from_bytes(digest, "little") % (2**31)
         if isinstance(self.seed, np.random.Generator):
             return int(self.seed.integers(0, 2**31))
         elif self.seed is not None:
@@ -582,7 +582,17 @@ class ConfigSpaceDesignSpaceImpl(BaseDesignSpace):
                         new_values[hp_name] = int(value)
                     else:
                         new_values[hp_name] = value
-                config = Configuration(self._cs, values=new_values)
+                new_vec = np.array(
+                    [
+                        np.nan
+                        if hp_name not in new_values
+                        else self._cs[hp_name].to_vector(new_values[hp_name])
+                        for hp_name in self._cs
+                    ],
+                    dtype=float,
+                )
+                # Build via vector= so forbidden-clause validation stays in the block below
+                config = Configuration(self._cs, vector=new_vec)
 
         # Check forbidden clauses on the main config
         try:

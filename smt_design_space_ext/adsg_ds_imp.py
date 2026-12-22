@@ -4,6 +4,7 @@ Created on Tue Oct 22 15:50:49 2024
 @author: psaves
 """
 
+import random
 import warnings
 
 import numpy as np
@@ -64,70 +65,28 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
     listvar = []
     gvars = gp._all_des_var_data[0]
     varnames = [ii.name for ii in gvars]
+    node_to_name = {v.node: v.name for v in gvars}
     for i in gvars:
         if i._bounds is not None:
             listvar.append(FloatVariable(lower=i._bounds[0], upper=i._bounds[1]))
         elif type(i.node) is SelectionChoiceNode:
-            a = (
-                str(i._opts)
-                .replace("[", "")
-                .replace("]", "")
-                .replace(" ", "")
-                .replace("'", "")
-                .split(",")
-            )
-            listvar.append(CategoricalVariable(a))
+            listvar.append(CategoricalVariable([str(opt.name) for opt in i._opts]))
         else:
-            a = (
-                str(i._opts)
-                .replace("[", "")
-                .replace("]", "")
-                .replace(" ", "")
-                .replace("'", "")
-                .split(",")
-            )
-            listvar.append(OrdinalVariable(a))
+            listvar.append(OrdinalVariable([str(opt.name) for opt in i._opts]))
 
     design_space = ConfigSpaceDesignSpaceImpl(listvar)
 
     active_vars = [i for i, x in enumerate(gp.dv_is_conditionally_active) if x]
-    nodelist = list(adsg._graph.nodes)
-    nodenamelist = [
-        element.strip()[1:-1]
-        for element in str(list(adsg._graph.nodes))[1:-1]
-        .replace("D[Sel:", "[")
-        .replace("DV[", "[")
-        .replace(" ", "")
-        .split(",")
-        if element.strip().startswith("[") and element.strip().endswith("]")
-    ]
-    for i in range(np.sum(gp.dv_is_conditionally_active)):
-        meta_values = [
-            metav
-            for metav in iter(
-                adsg._graph.predecessors(
-                    nodelist[nodenamelist.index(gvars[active_vars[i]].name)]
-                )
-            )
-        ]
+    for active_idx in active_vars:
+        meta_values = list(adsg._graph.predecessors(gvars[active_idx].node))
         meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
-        while str(meta_variable).split("[")[0] != "D":
-            meta_values = [
-                metav for metav in iter(adsg._graph.predecessors(meta_values[0]))
-            ]
+        while meta_variable not in node_to_name:
+            meta_values = list(adsg._graph.predecessors(meta_values[0]))
             meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
-        namemetavar = (
-            str(meta_variable)
-            .replace("D[Sel:", "")
-            .replace("DV[", "")
-            .replace(" ", "")
-            .replace("[", "")
-            .replace("]", "")
-        )
         design_space.declare_decreed_var(
-            decreed_var=active_vars[i],
-            meta_var=varnames.index(namemetavar),
-            meta_value=[str(metaval)[1:-1] for metaval in meta_values],
+            decreed_var=active_idx,
+            meta_var=varnames.index(node_to_name[meta_variable]),
+            meta_value=[str(metaval.name) for metaval in meta_values],
         )
 
     edges = np.array(list(adsg._graph.edges.data()))
@@ -154,32 +113,16 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
         for pair in incomp_nodes:
             node1, node2 = pair
             vars1 = next(iter(adsg._graph.predecessors(node1)))
-            while str(vars1).split("[")[0] != "D":
+            while vars1 not in node_to_name:
                 vars1 = next(iter(adsg._graph.predecessors(vars1)))
             vars2 = next(iter(adsg._graph.predecessors(node2)))
-            while str(vars2).split("[")[0] != "D":
+            while vars2 not in node_to_name:
                 vars2 = next(iter(adsg._graph.predecessors(vars2)))
-            namevar1 = (
-                str(vars1)
-                .replace("D[Sel:", "")
-                .replace("DV[", "")
-                .replace(" ", "")
-                .replace("[", "")
-                .replace("]", "")
-            )
-            namevar2 = (
-                str(vars2)
-                .replace("D[Sel:", "")
-                .replace("DV[", "")
-                .replace(" ", "")
-                .replace("[", "")
-                .replace("]", "")
-            )
             design_space.add_value_constraint(
-                var1=varnames.index(namevar1),
-                value1=[str(node1)[1:-1]],
-                var2=varnames.index(namevar2),
-                value2=[str(node2)[1:-1]],
+                var1=varnames.index(node_to_name[vars1]),
+                value1=[str(node1.name)],
+                var2=varnames.index(node_to_name[vars2]),
+                value2=[str(node2.name)],
             )  # Forbid more than 35 neurons with ASGD
 
     return design_space
@@ -405,13 +348,20 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         configs0 = []
         configs1 = []
         configs2 = []
-        for i in range(n):
-            gp_get_i = self.graph_proc.get_graph(
-                self.graph_proc.get_random_design_vector(), create=return_render
-            )
-            configs0.append(gp_get_i[0])
-            configs1.append(gp_get_i[1])
-            configs2.append(gp_get_i[2])
+        rng_state = random.getstate() if seed is not None else None
+        try:
+            if seed is not None:
+                random.seed(int(np.random.default_rng(seed).integers(0, 2**31)))
+            for _ in range(n):
+                gp_get_i = self.graph_proc.get_graph(
+                    self.graph_proc.get_random_design_vector(), create=return_render
+                )
+                configs0.append(gp_get_i[0])
+                configs1.append(gp_get_i[1])
+                configs2.append(gp_get_i[2])
+        finally:
+            if rng_state is not None:
+                random.setstate(rng_state)
 
         if return_render:
             return np.array(configs1), np.array(configs2), np.array(configs0)
@@ -442,7 +392,7 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         Fill the activeness matrix (n x nx) and if needed correct design vectors (n x nx) that are partially inactive.
         Imputation of inactive variables is handled automatically.
         """
-        x = np.atleast_2d(x)
+        x = np.atleast_2d(np.array(x, dtype=float, copy=True))
         is_discrete_mask = self.is_cat_mask
         is_active = np.copy(x)
         for i, xi in enumerate(x):
