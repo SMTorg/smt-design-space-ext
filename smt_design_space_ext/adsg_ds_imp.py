@@ -31,7 +31,6 @@ from adsg_core import (
     BasicADSG,
     DesignVariableNode,
     NamedNode,
-    SelectionChoiceNode,
 )
 from adsg_core.graph.adsg import ADSG
 from adsg_core.graph.graph_edges import EdgeType
@@ -63,39 +62,41 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
     """Interface to turn adsg input formats into legacy DesignSpace"""
     gp = GraphProcessor(adsg)
     listvar = []
-    gvars = gp._all_des_var_data[0]
+    gvars = gp.all_des_vars
     varnames = [ii.name for ii in gvars]
     node_to_name = {v.node: v.name for v in gvars}
-    for i in gvars:
-        if i._bounds is not None:
-            listvar.append(FloatVariable(lower=i._bounds[0], upper=i._bounds[1]))
-        elif type(i.node) is SelectionChoiceNode:
-            listvar.append(CategoricalVariable([str(opt.name) for opt in i._opts]))
+    for dv in gvars:
+        if dv.bounds is not None:
+            listvar.append(FloatVariable(lower=dv.bounds[0], upper=dv.bounds[1]))
         else:
-            listvar.append(OrdinalVariable([str(opt.name) for opt in i._opts]))
+            opts = [str(getattr(opt, "name", opt)) for opt in dv.options]
+            if dv.is_ordinal:
+                listvar.append(OrdinalVariable(opts))
+            else:
+                listvar.append(CategoricalVariable(opts))
 
     design_space = ConfigSpaceDesignSpaceImpl(listvar)
 
+    graph = adsg.graph
     active_vars = [i for i, x in enumerate(gp.dv_is_conditionally_active) if x]
     for active_idx in active_vars:
-        meta_values = list(adsg._graph.predecessors(gvars[active_idx].node))
-        meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
+        meta_values = list(graph.predecessors(gvars[active_idx].node))
+        meta_variable = next(iter(graph.predecessors(meta_values[0])))
         while meta_variable not in node_to_name:
-            meta_values = list(adsg._graph.predecessors(meta_values[0]))
-            meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
+            meta_values = list(graph.predecessors(meta_values[0]))
+            meta_variable = next(iter(graph.predecessors(meta_values[0])))
         design_space.declare_decreed_var(
             decreed_var=active_idx,
             meta_var=varnames.index(node_to_name[meta_variable]),
             meta_value=[str(metaval.name) for metaval in meta_values],
         )
 
-    edges = np.array(list(adsg._graph.edges.data()))
-    if len(edges) > 0:
-        edgestype = [edge["type"] for edge in edges[:, 2]]
-        incomp_nodes = []
-        for i, edge in enumerate(edges):
-            if edgestype[i] == EdgeType.INCOMPATIBILITY:
-                incomp_nodes.append([edge[0], edge[1]])
+    incomp_nodes = [
+        [u, v]
+        for u, v, data in graph.edges(data=True)
+        if data.get("type") == EdgeType.INCOMPATIBILITY
+    ]
+    if incomp_nodes:
 
         def remove_symmetry(lst):
             unique_pairs = set()
@@ -112,12 +113,12 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
 
         for pair in incomp_nodes:
             node1, node2 = pair
-            vars1 = next(iter(adsg._graph.predecessors(node1)))
+            vars1 = next(iter(graph.predecessors(node1)))
             while vars1 not in node_to_name:
-                vars1 = next(iter(adsg._graph.predecessors(vars1)))
-            vars2 = next(iter(adsg._graph.predecessors(node2)))
+                vars1 = next(iter(graph.predecessors(vars1)))
+            vars2 = next(iter(graph.predecessors(node2)))
             while vars2 not in node_to_name:
-                vars2 = next(iter(adsg._graph.predecessors(vars2)))
+                vars2 = next(iter(graph.predecessors(vars2)))
             design_space.add_value_constraint(
                 var1=varnames.index(node_to_name[vars1]),
                 value1=[str(node1.name)],
@@ -149,30 +150,36 @@ def _legacy_to_adsg(legacy_ds: "ConfigSpaceDesignSpaceImpl") -> "BasicADSG":
             # Create a DesignVariableNode with bounds for continuous variables
             var_node = DesignVariableNode(f"x{i}", bounds=(var.lower, var.upper))
         elif isinstance(var, IntegerVariable):
-            # Create a SelectionChoiceNode for ordinal variables (ordinal treated like categorical)
+            # Create an ordinal SelectionChoiceNode for integer variables
             var_node = NamedNode(f"x{i}")
             valuesord = list(range(var.lower, var.upper + 1))
             choices = [NamedNode(value) for value in valuesord]
             value_nodes[f"x{i}"] = (
                 choices  # Store decreed value nodes for this variable
             )
-            adsg.add_selection_choice(f"choice_x{i}", var_node, choices)
+            adsg.add_selection_choice(
+                f"choice_x{i}", var_node, choices, is_ordinal=True
+            )
         elif isinstance(var, CategoricalVariable):
-            # Create a SelectionChoiceNode for categorical variables
+            # Create a categorical SelectionChoiceNode for categorical variables
             var_node = NamedNode(f"x{i}")
             choices = [NamedNode(value) for value in var.values]
             value_nodes[f"x{i}"] = (
                 choices  # Store decreed value nodes for this variable
             )
-            adsg.add_selection_choice(f"choice_x{i}", var_node, choices)
+            adsg.add_selection_choice(
+                f"choice_x{i}", var_node, choices, is_ordinal=False
+            )
         elif isinstance(var, OrdinalVariable):
-            # Create a SelectionChoiceNode for ordinal variables (ordinal treated like categorical)
+            # Create an ordinal SelectionChoiceNode for ordinal variables
             var_node = NamedNode(f"x{i}")
             choices = [NamedNode(value) for value in var.values]
             value_nodes[f"x{i}"] = (
                 choices  # Store decreed value nodes for this variable
             )
-            adsg.add_selection_choice(f"choice_x{i}", var_node, choices)
+            adsg.add_selection_choice(
+                f"choice_x{i}", var_node, choices, is_ordinal=True
+            )
         else:
             raise TypeError(f"Unsupported variable type: {type(var)}")
 
@@ -300,6 +307,8 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
             self.adsg = _legacy_to_adsg(self.ds_leg)
             design_space = ensure_design_space(design_space=self.adsg)
             self._design_variables = design_space.design_variables
+            self._is_cat_mask = None
+            self._is_conditionally_acting_mask = None
             self._cs = design_space._cs
             self._cs_cate = design_space._cs_cate
             self._is_decreed = design_space._is_decreed
@@ -332,6 +341,8 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         self.adsg = _legacy_to_adsg(self.ds_leg)
         design_space = ensure_design_space(design_space=self.adsg)
         self._design_variables = design_space.design_variables
+        self._is_cat_mask = None
+        self._is_conditionally_acting_mask = None
         self._cs = design_space._cs
         self._cs_cate = design_space._cs_cate
         self._is_decreed = design_space._is_decreed
@@ -393,11 +404,11 @@ class AdsgDesignSpaceImpl(BaseDesignSpace):
         Imputation of inactive variables is handled automatically.
         """
         x = np.atleast_2d(np.array(x, dtype=float, copy=True))
-        is_discrete_mask = self.is_cat_mask
+        is_discrete_mask = [dv.is_discrete for dv in self.graph_proc.des_vars]
         is_active = np.copy(x)
         for i, xi in enumerate(x):
             x_arch = [
-                int(val) if is_discrete_mask[j] else float(val)
+                round(float(val)) if is_discrete_mask[j] else float(val)
                 for j, val in enumerate(xi)
             ]
             _, x_imputed, is_active_arch = self.graph_proc.get_graph(

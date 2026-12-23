@@ -33,8 +33,8 @@ setup(
     install_requires=[
         "numpy>=2.0",
         "smt>=2.15.1,<3",
-        "ConfigSpace>=1.2.0,<2",
-        "adsg-core>=1.5.2,<2",
+        "ConfigSpace>=1.2.1,<2",
+        "adsg-core>=1.5.3,<2",
     ],
     maintainer="Paul Saves",
     maintainer_email="paul.saves@onera.fr",
@@ -42,6 +42,6 @@ setup(
         "smt_design_space_ext",
     ],
     python_requires=">=3.10",
-    url="https://github.com/SMTorg/smt-design-space",  # use the URL to the github repo
-    download_url="https://github.com/SMTorg/smt-design-space/releases",
+    url="https://github.com/SMTorg/smt-design-space-ext",  # use the URL to the github repo
+    download_url="https://github.com/SMTorg/smt-design-space-ext/releases",
 )

@@ -1093,6 +1093,107 @@ class Test(unittest.TestCase):
         np.testing.assert_array_equal(x_in, x_orig)
 
     @unittest.skipIf(
+        not (HAS_ADSG and HAS_CONFIG_SPACE),
+        "Hierarchy ADSG/ConfigSpace dependency not installed",
+    )
+    def test_adsg_is_ordinal_support(self):
+        from adsg_core import BasicADSG, DesignVariableNode, NamedNode
+
+        # 1. Raw BasicADSG with explicit is_ordinal on SelectionChoiceNode and discrete DesignVariableNode
+        adsg = BasicADSG()
+        root_cat = NamedNode("root_cat")
+        root_ord = NamedNode("root_ord")
+        opt_a, opt_b = NamedNode("A"), NamedNode("B")
+        opt_low, opt_med, opt_high = (
+            NamedNode("low"),
+            NamedNode("med"),
+            NamedNode("high"),
+        )
+        dv_ord = DesignVariableNode("dv_ord", options=[10, 20, 30], is_ordinal=True)
+        dv_cat = DesignVariableNode("dv_cat", options=["u", "v"], is_ordinal=False)
+        dv_cont = DesignVariableNode("dv_cont", bounds=(0.0, 2.0))
+
+        adsg.add_selection_choice(
+            "cat_choice", root_cat, [opt_a, opt_b], is_ordinal=False
+        )
+        adsg.add_selection_choice(
+            "ord_choice", root_ord, [opt_low, opt_med, opt_high], is_ordinal=True
+        )
+        adsg.add_edges([(opt_a, dv_ord), (opt_b, dv_cat), (root_cat, dv_cont)])
+        adsg = adsg.set_start_nodes({root_cat, root_ord})
+
+        ds_raw = AdsgDesignSpaceImpl(adsg=adsg, seed=42)
+        dv_by_name = {
+            dv.name: smt_dv
+            for dv, smt_dv in zip(
+                ds_raw.graph_proc.all_des_vars, ds_raw.design_variables, strict=True
+            )
+        }
+        self.assertIsInstance(dv_by_name["cat_choice"], CategoricalVariable)
+        self.assertEqual(dv_by_name["cat_choice"].values, ["A", "B"])
+        self.assertIsInstance(dv_by_name["ord_choice"], OrdinalVariable)
+        self.assertEqual(dv_by_name["ord_choice"].values, ["low", "med", "high"])
+        self.assertIsInstance(dv_by_name["dv_ord"], OrdinalVariable)
+        self.assertEqual(dv_by_name["dv_ord"].values, ["10", "20", "30"])
+        self.assertIsInstance(dv_by_name["dv_cat"], CategoricalVariable)
+        self.assertEqual(dv_by_name["dv_cat"].values, ["u", "v"])
+        self.assertIsInstance(dv_by_name["dv_cont"], FloatVariable)
+
+        x_s, act_s = ds_raw.sample_valid_x(10, seed=42)
+        self.assertEqual(x_s.shape, (10, 5))
+        self.assertEqual(act_s.shape, (10, 5))
+
+        # Rounding float-like discrete values works for ordinal variables too
+        x_probe = x_s[:1].copy()
+        ord_idx = [dv.name for dv in ds_raw.graph_proc.all_des_vars].index("ord_choice")
+        x_probe[0, ord_idx] = 1.9
+        x_corr, _ = ds_raw.correct_get_acting(x_probe)
+        self.assertEqual(x_corr[0, ord_idx], 2.0)
+
+        # 2. Round-trip via AdsgDesignSpaceImpl(design_variables=...) preserves ordinality
+        ds_rt = AdsgDesignSpaceImpl(
+            design_variables=[
+                CategoricalVariable(["ASGD", "Adam"]),
+                OrdinalVariable(["1", "2", "3"]),
+                IntegerVariable(10, 12),
+                FloatVariable(0.0, 1.0),
+            ],
+            seed=42,
+        )
+        # Access cached properties before mutating the graph to verify cache invalidation
+        self.assertFalse(np.any(ds_rt.is_conditionally_acting))
+        _ = ds_rt.is_cat_mask
+
+        ds_rt.declare_decreed_var(decreed_var=3, meta_var=1, meta_value=["2", "3"])
+        ds_rt.add_value_constraint(var1=0, value1="Adam", var2=1, value2="3")
+
+        self.assertTrue(np.any(ds_rt.is_conditionally_acting))
+        gvars = ds_rt.graph_proc.all_des_vars
+        dv_map = {
+            dv.name: (dv, smt_dv)
+            for dv, smt_dv in zip(gvars, ds_rt.design_variables, strict=True)
+        }
+        self.assertFalse(dv_map["choice_x0"][0].is_ordinal)
+        self.assertIsInstance(dv_map["choice_x0"][1], CategoricalVariable)
+        self.assertTrue(dv_map["choice_x1"][0].is_ordinal)
+        self.assertIsInstance(dv_map["choice_x1"][1], OrdinalVariable)
+        self.assertTrue(dv_map["choice_x2"][0].is_ordinal)
+        self.assertIsInstance(dv_map["choice_x2"][1], OrdinalVariable)
+        self.assertIsInstance(dv_map["x3"][1], FloatVariable)
+
+        x_rt, act_rt = ds_rt.sample_valid_x(30, seed=42)
+        self.assertEqual(x_rt.shape, (30, 4))
+        idx_x0 = [dv.name for dv in gvars].index("choice_x0")
+        idx_x1 = [dv.name for dv in gvars].index("choice_x1")
+        idx_x3 = [dv.name for dv in gvars].index("x3")
+        # Forbid Adam (1) with "3" (2)
+        self.assertEqual(
+            int(np.sum((x_rt[:, idx_x0] == 1) & (x_rt[:, idx_x1] == 2))), 0
+        )
+        # x3 active iff x1 in {"2", "3"} -> index in {1, 2}
+        np.testing.assert_array_equal(act_rt[:, idx_x3], x_rt[:, idx_x1] >= 1)
+
+    @unittest.skipIf(
         not HAS_CONFIG_SPACE, "Hierarchy ConfigSpace dependency not installed"
     )
     def test_smt(self):
