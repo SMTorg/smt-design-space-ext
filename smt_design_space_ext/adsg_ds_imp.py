@@ -77,26 +77,26 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
 
     design_space = ConfigSpaceDesignSpaceImpl(listvar)
 
+    graph = adsg.graph
     active_vars = [i for i, x in enumerate(gp.dv_is_conditionally_active) if x]
     for active_idx in active_vars:
-        meta_values = list(adsg._graph.predecessors(gvars[active_idx].node))
-        meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
+        meta_values = list(graph.predecessors(gvars[active_idx].node))
+        meta_variable = next(iter(graph.predecessors(meta_values[0])))
         while meta_variable not in node_to_name:
-            meta_values = list(adsg._graph.predecessors(meta_values[0]))
-            meta_variable = next(iter(adsg._graph.predecessors(meta_values[0])))
+            meta_values = list(graph.predecessors(meta_values[0]))
+            meta_variable = next(iter(graph.predecessors(meta_values[0])))
         design_space.declare_decreed_var(
             decreed_var=active_idx,
             meta_var=varnames.index(node_to_name[meta_variable]),
             meta_value=[str(metaval.name) for metaval in meta_values],
         )
 
-    edges = np.array(list(adsg._graph.edges.data()))
-    if len(edges) > 0:
-        edgestype = [edge["type"] for edge in edges[:, 2]]
-        incomp_nodes = []
-        for i, edge in enumerate(edges):
-            if edgestype[i] == EdgeType.INCOMPATIBILITY:
-                incomp_nodes.append([edge[0], edge[1]])
+    incomp_nodes = [
+        [u, v]
+        for u, v, data in graph.edges(data=True)
+        if data.get("type") == EdgeType.INCOMPATIBILITY
+    ]
+    if incomp_nodes:
 
         def remove_symmetry(lst):
             unique_pairs = set()
@@ -113,12 +113,12 @@ def _convert_adsg_to_legacy(adsg) -> "BaseDesignSpace":
 
         for pair in incomp_nodes:
             node1, node2 = pair
-            vars1 = next(iter(adsg._graph.predecessors(node1)))
+            vars1 = next(iter(graph.predecessors(node1)))
             while vars1 not in node_to_name:
-                vars1 = next(iter(adsg._graph.predecessors(vars1)))
-            vars2 = next(iter(adsg._graph.predecessors(node2)))
+                vars1 = next(iter(graph.predecessors(vars1)))
+            vars2 = next(iter(graph.predecessors(node2)))
             while vars2 not in node_to_name:
-                vars2 = next(iter(adsg._graph.predecessors(vars2)))
+                vars2 = next(iter(graph.predecessors(vars2)))
             design_space.add_value_constraint(
                 var1=varnames.index(node_to_name[vars1]),
                 value1=[str(node1.name)],

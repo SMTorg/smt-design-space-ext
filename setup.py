@@ -42,6 +42,6 @@ setup(
         "smt_design_space_ext",
     ],
     python_requires=">=3.10",
-    url="https://github.com/SMTorg/smt-design-space",  # use the URL to the github repo
-    download_url="https://github.com/SMTorg/smt-design-space/releases",
+    url="https://github.com/SMTorg/smt-design-space-ext",  # use the URL to the github repo
+    download_url="https://github.com/SMTorg/smt-design-space-ext/releases",
 )
